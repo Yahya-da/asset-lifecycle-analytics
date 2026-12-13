@@ -6,14 +6,14 @@ Power BI semantic model and report on the health, replacement priorities and reg
 
 <p align="center">
 <img src="https://img.shields.io/badge/Power%20BI-Report-0F766E" alt="Power BI">
-<img src="https://img.shields.io/badge/DAX-214%20measures-0F766E" alt="DAX">
+<img src="https://img.shields.io/badge/DAX-270%2B%20measures-0F766E" alt="DAX">
 <img src="https://img.shields.io/badge/Power%20Query-M-0F766E" alt="Power Query">
 <img src="https://img.shields.io/badge/Data-100%25%20synthetic-E8590C" alt="Synthetic data">
 </p>
 
 > **All data in this repository is synthetic.** It was generated to look like the real operations of a multi-country operator, with realistic problems built in (untested batteries, missing dates, duplicate serial numbers, undocumented changes). No real company data is used.
 
-**[Watch the 1-minute report demo](video/report_demo.mp4)** (the four pages, with filters and tooltips).
+**[Watch the 1-minute report demo](video/report_demo.mp4)** (the first four pages, with filters and tooltips).
 
 ![Overview page](images/page1_overview.png)
 
@@ -21,11 +21,12 @@ Power BI semantic model and report on the health, replacement priorities and reg
 
 ## Project Background
 
-The Group is a fictional operator of telecom sites in five countries (OpCo A to E), modelled on a sample of 600 sites. Each site is powered by a -48 V DC system: rectifiers, batteries, sometimes a generator or solar, housed in a shelter. Over 2,200 of these assets are in service, and the Group Head of Operations needs to answer three questions:
+The Group is a fictional operator of telecom sites in five countries (OpCo A to E), modelled on a sample of 600 sites. Each site is powered by a -48 V DC system: rectifiers, batteries, sometimes a generator or solar, housed in a shelter. Over 2,200 of these assets are in service, and the Group Head of Operations needs to answer four questions:
 
 - Which assets are getting old or weak, and where?
 - Which batteries should be replaced first, and what does it cost to wait?
 - Can the asset register be trusted to answer the first two?
+- Across all asset families, what does it cost to act on the risks, and what stays unfunded if the budget is cut?
 
 The project covers the period January 2022 to November 2026, with a snapshot date of 30 November 2026. Report pages show the **last 12 months** against the 12 months before.
 
@@ -33,6 +34,7 @@ Key insights and recommendations focus on the following areas:
 
 - **Asset health:** battery state of health (SoH), failures, assets near the end of their design life, and the battery models that fail most.
 - **CAPEX prioritisation:** a transparent condition score that ranks batteries, an action that combines it with site criticality, the budget it needs, and the cost of waiting for a failure.
+- **Risk and budget scenario:** a condition and risk score for every in-service asset (batteries, rectifiers, generators, solar, shelters, UPS), a keep, refurbish or replace decision, and a budget slider that shows what stays unfunded.
 - **Governance:** asset changes without an approval record, approval delays, register completeness and duplicate serial numbers.
 - **Failure analysis:** the cause of each failure, the share that planned work could prevent, and the real cost of failures (SLA penalties, emergency call-outs and repairs) by cause, equipment type and OpCo.
 
@@ -47,15 +49,17 @@ Key insights and recommendations focus on the following areas:
 | **Batteries below 80% SoH** | 87 (26% of those tested), down from 94 last year |
 | **Priority batteries (condition score 65 or more)** | 45, about **$145k** to replace, 22% of the 2026 CAPEX budget. 8 are at critical (class A) sites |
 | **Cost of waiting** | $7,206 per reactive replacement against $4,154 planned, **+73%** |
+| **Risk and budget, all asset families** | 426 assets need action within 12 months (83 now, 343 at the next budget, 67 of them at critical sites), about **$1.03M** against a $658k budget. A budget that follows the risk order funds 263 assets and leaves 163 unfunded |
 | **Undocumented asset changes** | 25 of 168 in the last 12 months (15%) |
 | **Real cost of failures** | $737k for 164 failures. 57% have a preventable cause. A preventable failure costs $5,800 on average, against $2,736 for the others |
 
-**Four findings stand out.**
+**Five findings stand out.**
 
 1. **The risk is not spread evenly.** In OpCo D, 43% of the tested batteries are weak, against 20% in OpCo A. Battery model VC-48-200 fails far more than the others (39 failures per 100 installed).
 2. **Waiting costs more than replacing.** Replacing the 45 priority batteries on plan costs about $145k. If they all failed first, it would cost about $251k, because a replacement after a failure costs 73% more (an illustrative estimate: the 73% is applied to the $145k, it is not a sum of unit costs). The $145k is calculated from battery size, while $4.2k and $7.2k are group averages for all equipment, so they are compared as a percentage and not multiplied.
 3. **More than half of the failure cost can be prevented.** 57% of the 164 failures last year came from causes that planned work can avoid, such as old batteries, clogged filters or worn parts. They cost $5,800 each, twice as much as the other failures.
 4. **The asset register has gaps.** 57% of batteries have no test in the last 12 months (194 have never been tested at all), 306 assets have no start date, and 41 serial numbers are shared by 82 assets. Any plan built on this register is partly blind.
+5. **The risk view covers more than batteries, but it is mostly estimated.** 85% of the condition scores of the 2,276 assets in service are estimated from age and failures, because only tested batteries have a measured score. The data quality score of the register is 82 out of 100 (from 76 in OpCo D to 89 in OpCo A).
 
 **In plain words**
 
@@ -78,11 +82,13 @@ Key insights and recommendations focus on the following areas:
 
 ![Failure analysis page](images/page4_failures.png)
 
+![Risk and budget page](images/page5_risk_budget.png)
+
 ---
 
 ## Dataset Structure and ERD
 
-The database consists of nine source tables, with a total of about 11,000 records, plus a calendar table and a derived risk table built in Power Query.
+The database consists of nine source tables, with a total of about 11,000 records, plus a calendar table, a derived battery risk table built in Power Query, and an all-asset risk table and parameter tables built in DAX.
 
 | Table | Rows | Content |
 |---|---:|---|
@@ -104,9 +110,10 @@ The database consists of nine source tables, with a total of about 11,000 record
 - `Fact_Capex` is yearly, so it links to `Dim_OpCo` and carries a `year` column instead of a link to `Dim_Date`. Budget and spend are compared with the CAPEX year of the snapshot date.
 - `Fact_AssetRegister` holds one row per asset, so assets can be counted by OpCo, site or category (register completeness, duplicate serial numbers, assets without a start date). Descriptive columns (category, model, in-service status) stay in `Dim_Asset`.
 - `Fact_BatteryRisk` is built in Power Query: latest test per battery within 12 months, joined to site criticality, with the condition score, the action and the replacement cost.
+- `Fact_AssetRisk` is a calculated table with one row per in-service asset, all families. The condition score is the battery test score when it exists, otherwise an estimate from design life used and failures over 24 months. Risk score = condition score x site criticality weight. The weights and thresholds are not hard coded: they live in the `Param_Scoring` and `Param_Criticality` tables, and `Param_BudgetCut` drives the budget slider. `Data_Dictionary` documents the key fields, their rule and an owner role.
 - `Fact_Failure` carries the cause of each failure, its three cost components and a `preventable` column derived in Power Query from the cause, which feeds the failure analysis page.
 - `Dim_Date` drives the "last 12 months" window and the comparison with the previous year. All time logic is relative to a `SnapshotDate` parameter.
-- All 214 measures live in one `Metrics` table, organised in display folders per page. Colour, text and SVG data-bar measures are used so the visuals stay light.
+- More than 270 measures live in one `Metrics` table, organised in display folders (per page, plus Risk, Capex programme, Maintenance mix, TCO and Data quality). Colour, text and SVG data-bar measures are used so the visuals stay light.
 - Raw data is deliberately messy (model names such as `VC48200`, `vc-48-200` and `VC 48 200`). Cleaning is done in Power Query, not in the source files.
 
 ---
@@ -129,6 +136,9 @@ The model is a **constellation of star schemas** (also called a fact constellati
 | `Fact_AssetChange` | Fact | Change record (removal, transfer, modification) | `change_id` |
 | `Fact_Capex` | Fact | OpCo and year | `opco_id` + `year` |
 | `Fact_BatteryRisk` | Derived fact | Tested battery (latest test in the last 12 months) | `asset_id` |
+| `Fact_AssetRisk` | Derived fact (DAX) | In-service asset, all families | `asset_id` |
+| `Param_Scoring`, `Param_Criticality`, `Param_BudgetCut` | Parameters | Assumption, criticality class, budget cut step | |
+| `Data_Dictionary` | Reference | Field or indicator | |
 
 **Bus matrix.** Which shared dimensions each fact table uses. The same `Dim_Asset` filters every fact in the same way, so one slicer works across tests, failures, changes and budget:
 
@@ -140,6 +150,7 @@ The model is a **constellation of star schemas** (also called a fact constellati
 | `Fact_Intervention` | x | x | x | x |
 | `Fact_AssetChange` | x | | x | x |
 | `Fact_BatteryRisk` | x | x | x | |
+| `Fact_AssetRisk` | x | x | x | |
 | `Fact_Capex` | x | | | |
 
 **How the model was built**
@@ -297,11 +308,26 @@ The **real cost** of a failure is everything it costs: the penalty paid to the t
 
 - **OpCo C has the highest failure cost** ($228k for 44 failures) and OpCo A the lowest ($77k for 25). OpCo B has the largest share of preventable failures (65%).
 
+### Risk and Budget (all asset families)
+
+![Risk and budget page](images/page5_risk_budget.png)
+
+The battery score above only covers tested batteries. This page scores **every asset in service**, so rectifiers, generators, solar equipment, shelters and UPS units are in the plan too.
+
+- **How it is scored.** The condition score is the battery test score when one exists. Otherwise it is estimated: 60% from the share of design life already used and 40% from the failures of the last 24 months (capped at 3). Risk score = condition score x a weight for the site class (A 1.0, B 0.8, C 0.6). All weights and thresholds are editable in `Param_Scoring` and `Param_Criticality`.
+- **What the bands mean.** Condition 65 or more: replace now. 50 to 65: replace at the next budget. 35 to 50: monitor closely. Below 35: routine.
+- **Keep, refurbish or replace.** Below 50 the asset stays in service. At 50 or more, a battery is always replaced, because a battery cannot be refurbished. Other assets are replaced if the repair cost of the last 24 months reaches 40% of the replacement cost, or if their design life is exceeded. Otherwise they are refurbished, at an assumed 40% of the replacement cost.
+- **Result.** 426 assets need action within 12 months (83 now and 343 at the next budget, 67 of them at class A sites). The programme costs about $1.03M against a $658k annual budget (225 replacements, 201 refurbishments). Funded from the highest risk down, the budget covers 263 assets (71% of the programme risk score) and leaves 163 unfunded, none at a critical site. A slider lets the reader cut the budget by up to 40% and see what moves.
+- **Scores are mostly estimated.** 85% of the scores come from age and failures, because only tested batteries have a measured score. The page says so in its subtitle, and the share is a measure (`Risk estimated share`).
+- **Preventive work is recorded per site.** 81% of the interventions of the last 12 months are preventive, and 63% of the sites had at least one preventive visit.
+- **Total cost of ownership to date.** $5,913 per asset in service, of which 27% comes after the purchase (interventions, penalties and emergency costs). The intervention cost of a failure is counted once.
+- **Data quality score: 82 out of 100.** It averages five checks: commissioning date present, serial number present, serial number unique, changes documented and battery test coverage. It ranges from 76 in OpCo D to 89 in OpCo A.
+
 ---
 
 ## Recommendations
 
-What the Group could do.
+What the Group could do, in plain terms.
 
 ### Asset health
 
@@ -321,6 +347,12 @@ What the Group could do.
 - **Add fuel filter and starter checks to the generator routine.** 10 fuel and filter failures cost $66k in one year.
 - **Get ready for the hot season in May.** Service the cooling, fans and air conditioning before June, when failures double.
 - **Protect rectifiers and solar controllers against power surges,** and monitor remotely the failures that cannot be prevented.
+
+### Risk and budget
+
+- **Fund by risk order, not by equipment type.** Rank all asset families together and fund from the highest risk score down, so a ranking decides what the budget cannot cover.
+- **Measure the condition of more than batteries.** 85% of the scores are estimates. Add inspection results for rectifiers, generators and shelters to replace estimates with measures.
+- **Test the slider before the budget meeting.** At a 20% or 40% cut, check which critical assets fall out of the plan.
 
 ### Governance
 
@@ -350,12 +382,14 @@ What the Group could do.
 - **Undocumented change:** a change with no approval record. **Duplicate serial:** the same serial number on more than one asset.
 - **Preventable cause:** a failure cause that planned maintenance or replacement can avoid (battery end of life, ageing, wear, fuel filters, fans, cooling, starter and battery module faults). **Real cost of a failure:** SLA penalty + emergency call-out + repair or replacement cost.
 - **SLA penalty:** charged only when the site downtime exceeds a grace period set by site class (A 0.5 h, B 1 h, C 3 h), at a rate per tenant and per hour of downtime.
-- **Only tested batteries are scored,** so untested batteries are excluded from the condition score and from the priority list.
+- **Only tested batteries get a measured score,** so the battery priority list covers tested batteries only. The all-asset risk view estimates the score of the other assets from age and failures.
+- **Replacement cost** in the all-asset view is the purchase cost of the asset, used as a proxy. **Refurbishment** is assumed to cost 40% of replacement. **Total cost of ownership** = purchase + all interventions + penalties and emergency costs, to date.
+- **Data quality score:** simple average of five checks with equal weights.
 
 **Limitations**
 
 - Synthetic data: the patterns are realistic but the numbers say nothing about any real operator.
-- The condition score weights are a documented judgement, not a fitted model. They are easy to change in `Fact_BatteryRisk` and in the measure definitions.
+- The condition score weights are a documented judgement, not a fitted model. They are easy to change in `Fact_BatteryRisk`, in the measure definitions and, for the all-asset view, in the `Param_Scoring` table.
 - The model uses region, not city, so geographic proximity between sites is approximate.
 - Battery ageing in the dataset depends on age, site load and grid quality, not on temperature. Real fleets also show a strong heat effect (hotter shelters age batteries faster), so climate is deliberately left out of the analysis.
 - Downtime counts equipment failures only, so uptime is slightly better than a real operator's.
@@ -370,15 +404,15 @@ What the Group could do.
 |---|---|
 | Data generation | Python (pandas, numpy), with seeded quality issues |
 | Data preparation | Power Query (M), parameters `DataFolder` and `SnapshotDate` |
-| Semantic model | TMDL, constellation of star schemas (4 shared dimensions, 7 fact tables), 214 DAX measures in display folders |
-| Report | PBIR, four pages, custom theme, SVG data bars in tables |
+| Semantic model | TMDL, constellation of star schemas (4 shared dimensions, 8 fact tables), parameter tables, more than 270 DAX measures in display folders |
+| Report | PBIR, five pages, custom theme, SVG data bars in tables |
 | Delivery | Screenshots and a one-minute demo video; the synthetic CSV files are in the `data` folder |
 
 ---
 
 ## How to Explore
 
-1. **Watch the report:** the [1-minute demo](video/report_demo.mp4) walks through the four pages, the filters and the tooltips. The page screenshots are in the Insights section above.
+1. **Watch the report:** the [1-minute demo](video/report_demo.mp4) walks through the first four pages, the filters and the tooltips. The page screenshots are in the Insights section above.
 2. **Use the data:** the nine synthetic CSV files are in the [`data`](data) folder, with a description of every table and column in [`data/README.md`](data/README.md). They can be loaded in Power BI, Excel or Python.
 3. **Read the method:** the data model, the condition score and the assumptions are explained above, so the numbers can be checked against the CSV files.
 4. **Apply it to your own data:** the data structure is documented, so the same approach can be applied to your own asset data.
