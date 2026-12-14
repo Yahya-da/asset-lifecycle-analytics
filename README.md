@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/asset-lifecycle-banner.png" width="100%">
+</p>
+
 <h1 align="center">Group Operational Asset Lifecycle Analytics</h1>
 
 <p align="center">
